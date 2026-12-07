@@ -841,6 +841,74 @@ echo \
 echo "nf_conntrack_max = 655550"
 
 ###############################################################################
+# 25. LuCI 主题
+###############################################################################
+
+echo
+echo "========================================"
+echo "拉取 LuCI 主题"
+echo "========================================"
+
+# Fluent
+git clone --depth=1 \
+    https://github.com/LazuliKao/luci-theme-fluent \
+    /tmp/luci-theme-fluent
+
+cp -a /tmp/luci-theme-fluent/package/* package/
+
+# Shadcn
+git clone \
+    https://github.com/eamonxg/luci-theme-shadcn \
+    package/luci-theme-shadcn
+
+# Argon
+rm -rf feeds/luci/themes/luci-theme-argon
+
+git clone \
+    https://github.com/jerrykuku/luci-theme-argon \
+    package/luci-theme-argon
+
+###############################################################################
+# 26. OpenClash Meta 内核
+###############################################################################
+
+echo
+echo "========================================"
+echo "添加 OpenClash Meta 内核"
+echo "========================================"
+
+curl -sL \
+    -m 30 \
+    --retry 2 \
+    https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-arm64.tar.gz \
+    -o /tmp/clash.tar.gz
+
+tar zxvf /tmp/clash.tar.gz -C /tmp >/dev/null 2>&1
+
+chmod +x /tmp/clash >/dev/null 2>&1
+
+mkdir -p \
+    feeds/luci/applications/luci-app-openclash/root/etc/openclash/core
+
+mv /tmp/clash \
+    feeds/luci/applications/luci-app-openclash/root/etc/openclash/core/clash_meta \
+    >/dev/null 2>&1
+
+rm -rf /tmp/clash.tar.gz >/dev/null 2>&1
+
+###############################################################################
+# 27. 删除 DDNS 示例配置
+###############################################################################
+
+echo
+echo "========================================"
+echo "删除 DDNS 示例配置"
+echo "========================================"
+
+sed -i \
+    '/myddns_ipv4/,$d' \
+    feeds/packages/net/ddns-scripts/files/etc/config/ddns
+###############################################################################
 # 11. Wi-Fi 首次启动自动开启
 ###############################################################################
 
