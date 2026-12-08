@@ -25,7 +25,7 @@ CONFIG_CPU_TYPE="cortex-a53"
 CONFIG_FEED_video=n
 CONFIG_FEED_pon_drivers=n
 CONFIG_FEED_pon_userspace=n
-
+CONFIG_PACKAGE_coremark=y
 
 # ============================================================
 # 2. 编译环境 / 开发选项
