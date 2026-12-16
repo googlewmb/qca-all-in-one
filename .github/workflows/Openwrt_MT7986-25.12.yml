@@ -1,271 +1,234 @@
 name: Openwrt_MT7986-25.12
 
-permissions: write-all
-
 on:
   workflow_dispatch:
     inputs:
       BUILD_CONFIG_ONLY:
-        description: '仅输出完整配置，不编译固件'
-        required: true
+        description: '仅生成和校验完整配置，不编译或发布固件'
         default: false
         type: boolean
-
+      SOURCE_REF:
+        description: '25.12 源码的完整提交 SHA；留空使用已固定的提交'
+        default: ''
+        type: string
   schedule:
-    - cron: "16 09 * * *"
+    - cron: '16 09 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mt7986-25.12-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
-  OPENWRT_NAME: Openwrt
-  REPO: googlewmb/qca-all-in-one
-  REPO_URL: https://github.com/chasey-dev/immortalwrt-mt798x-rebase
-  REPO_BRANCH: 25.12
-  CONFIG_FILE: nss/immortalwrt/.config
-  DIY_P1_SH: nss/diymtk1.sh
-  DIY_P2_SH: nss/diy-part5.sh
-  UPLOAD_BIN: true
-  UPLOAD_FIRMWARE: true
-  UPLOAD_RELEASE: true
+  REPO_URL: https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
+  REPO_BRANCH: '25.12'
+  DEFAULT_SOURCE_REF: 419ca3e139f3052a243fed30ae2795552910ac59
+  CONFIG_BUILD: nss/immortalwrt/MT7986-25.12.txt
+  DIY_DIR: nss/mt7986-25.12
   TZ: Asia/Shanghai
+  BUILD_CONFIG_ONLY: ${{ inputs.BUILD_CONFIG_ONLY && 'true' || 'false' }}
 
 jobs:
   build:
-    strategy:
-      matrix:
-        config:
-          - MT7986-25.12.txt
-      fail-fast: false
-
-    env:
-      CONFIG_BUILD: nss/immortalwrt/${{ matrix.config }}
-      BUILD_CONFIG_ONLY: ${{ github.event.inputs.BUILD_CONFIG_ONLY || 'false' }}
-
-    runs-on: ubuntu-latest
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash --noprofile --norc -eo pipefail {0}
     steps:
-    - name: 释放Ubuntu磁盘空间
-      uses: coder-xiaomo/free-disk-space@main
-      with:
-        tool-cache: false
-        android: true
-        dotnet: true
-        haskell: true
-        large-packages: true
-        docker-images: true
-        swap-storage: true
+      - name: 加载项目文件
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-    - name: 加载项目文件
-      uses: actions/checkout@main
+      - name: 检查构建辅助脚本
+        run: |
+          python3 -m unittest discover -s tests -v
+          bash -n "$DIY_DIR/diy-part1.sh"
+          bash -n "$DIY_DIR/diy-part2.sh"
 
-    - name: 初始化编译环境
-      env:
-        DEBIAN_FRONTEND: noninteractive
-      run: |
-        sudo apt-get update
-        sudo apt-get full-upgrade -y
-        sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-        bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
-        g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
-        libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
-        libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano \
-        ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
-        python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
-        upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+      - name: 初始化编译环境
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk \
+            gettext gcc-multilib g++-multilib git gnutls-dev gperf help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev libz-dev lld llvm mkisofs msmtp ninja-build p7zip-full \
+            patch pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+            upx-ucl unzip wget xmlto xxd zlib1g-dev zstd
+          df -hT
 
-    - name: 设置当前的日期
-      run: |
-        sudo timedatectl set-timezone "$TZ"
-        echo "date1=$(date +'%Y.%m.%d-%H.%M')" >> $GITHUB_ENV
-        echo "date2=$(date +'%Y.%m.%d')" >> $GITHUB_ENV
-        echo "date3=$(date '+%Y年%m月%d日')" >> $GITHUB_ENV
+      - name: 下载固定版本源码
+        env:
+          REQUESTED_REF: ${{ inputs.SOURCE_REF }}
+        run: |
+          source_ref="${REQUESTED_REF:-$DEFAULT_SOURCE_REF}"
+          [[ "$source_ref" =~ ^[0-9a-fA-F]{40}$ ]] || { echo 'SOURCE_REF 必须是完整提交 SHA'; exit 1; }
+          git clone --depth 1 --single-branch --branch "$REPO_BRANCH" "$REPO_URL" openwrt
+          git -C openwrt fetch --depth 1 origin "$source_ref"
+          git -C openwrt checkout --detach FETCH_HEAD
+          mkdir -p openwrt/logs
+          echo "BUILD_ID=$(date +'%Y%m%d-%H%M%S')-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
 
-    - name: 下载固件源码
-      run: |
-        git clone ${{ env.REPO_URL }} -b ${{ env.REPO_BRANCH }} openwrt
+      - name: 添加第三方源码并更新 feeds
+        working-directory: openwrt
+        run: |
+          bash "$GITHUB_WORKSPACE/$DIY_DIR/diy-part1.sh" 2>&1 | tee logs/diy-part1.log
+          ./scripts/feeds update -a 2>&1 | tee logs/feeds-update.log
+          ./scripts/feeds install -a 2>&1 | tee logs/feeds-install.log
 
-    - name: 执行DIY_P1_SH
-      run: |
-        chmod +x "${GITHUB_WORKSPACE}/${{ env.DIY_P1_SH }}"
-        cd openwrt
-        "${GITHUB_WORKSPACE}/${{ env.DIY_P1_SH }}"
+      - name: 加载并校验 S20P 配置
+        working-directory: openwrt
+        run: |
+          test -s "$GITHUB_WORKSPACE/$CONFIG_BUILD"
+          cp "$GITHUB_WORKSPACE/$CONFIG_BUILD" .config
+          cp .config build-requested.config
+          bash "$GITHUB_WORKSPACE/$DIY_DIR/diy-part2.sh" 2>&1 | tee logs/diy-part2.log
+          make defconfig 2>&1 | tee logs/defconfig.log
+          python3 "$GITHUB_WORKSPACE/$DIY_DIR/check_config.py" \
+            --requested build-requested.config --actual .config --report config-audit.txt
+          ./scripts/diffconfig.sh > config.diff
 
-    - name: 更新feeds
-      working-directory: ./openwrt
-      run: |
-        ./scripts/feeds update -a
-        ./scripts/feeds install -a
-
-    - name: 加载config 执行DIY_P2_SH defconfig
-      run: |
-        [ -e "${GITHUB_WORKSPACE}/${{ env.CONFIG_BUILD }}" ] && mv "${GITHUB_WORKSPACE}/${{ env.CONFIG_BUILD }}" openwrt/.config
-        chmod +x "${GITHUB_WORKSPACE}/${{ env.DIY_P2_SH }}"
-        cd openwrt
-        "${GITHUB_WORKSPACE}/${{ env.DIY_P2_SH }}"
-        make defconfig
-
-    - name: 仅输出完整配置
-      if: env.BUILD_CONFIG_ONLY == 'true'
-      working-directory: ./openwrt
-      run: |
-        echo "========================================"
-        echo "仅输出完整配置模式"
-        echo "========================================"
-        echo "当前配置: ${{ matrix.config }}"
-        echo
-
-        echo "========== 完整 .config =========="
-        cat .config
-        echo "========== 完整 .config 结束 =========="
-
-        mkdir -p config-output
-
-        cp .config \
-          "config-output/${{ matrix.config }}_${{ env.date1 }}_full.config"
-
-        echo
-        echo "========================================"
-        echo "配置文件已生成"
-        echo "========================================"
-
-        ls -lh config-output/
-
-    - name: 上传完整配置
-      if: env.BUILD_CONFIG_ONLY == 'true'
-      uses: actions/upload-artifact@main
-      with:
-        name: config_${{ env.OPENWRT_NAME }}_${{ matrix.config }}_${{ env.date1 }}
-        path: openwrt/config-output/*.config
-
-    - name: 下载安装包
-      if: env.BUILD_CONFIG_ONLY != 'true'
-      working-directory: ./openwrt
-      run: |
-        make download -j$(nproc)
-        find dl -size -1024c -exec ls -l {} \;
-        find dl -size -1024c -exec rm -f {} \;
-
-    - name: 编译固件
-      id: compile
-      if: env.BUILD_CONFIG_ONLY != 'true'
-      working-directory: ./openwrt
-      run: |
-        echo -e "$(nproc) thread compile"
-        make -j$(nproc) || make -j1 || make -j1 V=s
-
-    - name: 获取固件设备名字
-      if: env.BUILD_CONFIG_ONLY != 'true'
-      working-directory: ./openwrt
-      run: |
-        grep '^CONFIG_TARGET_.*_DEVICE_.*=y' .config | sed -r 's/^CONFIG_TARGET_(.*)_DEVICE_(.*)=y/\1_\2/' | head -n1 > DEVICE_NAME
-        [ -s DEVICE_NAME ] && echo "DEVICE_NAME=$(cat DEVICE_NAME)" >> $GITHUB_ENV
-
-    - name: 上传bin目录文件
-      if: steps.compile.outcome == 'success' && env.UPLOAD_BIN == 'true'
-      uses: actions/upload-artifact@main
-      with:
-        name: bin_${{ env.OPENWRT_NAME }}_${{ env.DEVICE_NAME }}_${{ env.date1 }}
-        path: openwrt/bin
-
-    - name: 整理文件到firmware目录
-      id: organize
-      if: steps.compile.outcome == 'success'
-      run: |
-        mkdir firmware
-        cp -v ./openwrt/.config ./firmware/${{ env.date1 }}_${{ env.OPENWRT_NAME }}_${{ env.DEVICE_NAME }}.config
-
-        find openwrt/bin/targets/*/*/ -maxdepth 1 -type f \
-        \( -name "config.buildinfo" -o \
-           -name "*.bin" -o \
-           -name "*.img" -o \
-           -name "*.itb" -o \
-           -name "*.ubi" -o \
-           -name "*.trx" -o \
-           -name "*.tar" \
-        \) \
-        -exec cp -v {} ./firmware/ \;
-
-        cd firmware
-
-        if [ -f config.buildinfo ]; then
-          mv config.buildinfo \
-          "${{ env.date1 }}_${{ env.OPENWRT_NAME }}_${{ env.DEVICE_NAME }}_config.buildinfo"
-        fi
-
-        for file in *.bin *.img *.itb *.ubi *.trx *.tar; do
-          [ -f "$file" ] || continue
-          mv "$file" \
-          "${{ env.date1 }}_${{ env.OPENWRT_NAME }}_${{ env.DEVICE_NAME }}_$file"
-        done
-
-        echo "FIRMWARE=$PWD" >> $GITHUB_ENV
-
-    - name: 上传firmware目录文件
-      if: steps.organize.outcome == 'success' && env.UPLOAD_FIRMWARE == 'true'
-      uses: actions/upload-artifact@main
-      with:
-        name: firmware_${{ env.OPENWRT_NAME }}_${{ env.DEVICE_NAME }}_${{ env.date1 }}
-        path: ${{ env.FIRMWARE }}
-
-    - name: 生成release描述
-      id: release
-      if: steps.organize.outcome == 'success' && env.UPLOAD_RELEASE == 'true'
-      run: |
-        touch release.txt
-        echo "由衷感谢所有为openwrt无私奉献的大佬们" >> release.txt
-        echo "当前配置: ${{ matrix.config }}" >> release.txt
-        echo "📥 固件下载" >> release.txt
-
-    - name: 发布至release
-      if: steps.release.outcome == 'success'
-      uses: softprops/action-gh-release@master
-      with:
-        files: ${{ env.FIRMWARE }}/*
-        name: ${{ env.date3 }}-${{ matrix.config }}
-        tag_name: ${{ env.date2 }}-${{ matrix.config }}
-        body_path: release.txt
-
-    - name: config文件上传自动更新1
-      run: |
-        git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git config --global user.name "github-actions[bot]"
-
-    - name: config文件上传自动更新2
-      run: |
-        cd $GITHUB_WORKSPACE
-        git clone -b main https://github.com/${{ env.REPO }}.git main
-
-    - name: config文件上传自动更新3
-      run: |
-        # 额外生成完整配置，绝不覆盖原始 .txt 种子文件
-        cp ./openwrt/.config \
-          "${GITHUB_WORKSPACE}/main/nss/immortalwrt/${{ matrix.config }}.full.config"
-
-        cd $GITHUB_WORKSPACE/main
-        git add "nss/immortalwrt/${{ matrix.config }}.full.config"
-
-        if git diff --cached --quiet; then
-          echo "nothing to commit"
-        else
-          git commit -m "add full config for ${{ matrix.config }} $(date '+%Y-%m-%d %H:%M:%S')"
-
-          # 并发推送重试（最多5次）
-          for i in 1 2 3 4 5; do
-            git pull --rebase origin main || true
-            if git push --quiet "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ env.REPO }}.git" HEAD:main; then
-              echo "push success"
-              break
+      - name: 保存源码版本和配置
+        if: ${{ always() && !cancelled() }}
+        run: |
+          if [ ! -d openwrt ]; then exit 0; fi
+          {
+            echo "workflow=$GITHUB_REPOSITORY@$GITHUB_SHA"
+            echo "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
+            echo "source=$REPO_URL"
+            echo "runner=$ImageOS/$ImageVersion"
+            echo "recorded_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            while IFS= read -r -d '' repo; do
+              repo="${repo%/.git}"
+              printf '%s %s %s\n' "$repo" "$(git -C "$repo" rev-parse HEAD)" \
+                "$(git -C "$repo" remote get-url origin)"
+              git -C "$repo" diff --stat
+            done < <(find openwrt -name .git -type d -prune -print0)
+            if [ -f openwrt/tmp/openclash-core.sha256 ]; then
+              cat openwrt/tmp/openclash-core.sha256
             fi
-            echo "push failed, retry $i ..."
-            sleep 10
-          done
-        fi
+          } > openwrt/build-sources.txt
 
-    - name: 查看磁盘使用情况
-      if: (!cancelled())
-      run: df -hT
+      - name: 上传完整配置和校验报告
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: config_MT7986-25.12_${{ github.run_id }}_${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            openwrt/.config
+            openwrt/config.diff
+            openwrt/config-audit.txt
+            openwrt/build-requested.config
+            openwrt/build-sources.txt
 
-    - name: 删除工作流
-      uses: Mattraks/delete-workflow-runs@main
-      with:
-        delete_workflow_pattern: ${{ github.workflow }}
-        retain_days: 7
-        keep_minimum_runs: 0
+      - name: 下载编译依赖
+        if: env.BUILD_CONFIG_ONLY != 'true'
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)" 2>&1 | tee logs/download.log || \
+            make download -j1 V=s 2>&1 | tee logs/download-retry.log
+
+      - name: 编译固件
+        id: compile
+        if: env.BUILD_CONFIG_ONLY != 'true'
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" 2>&1 | tee logs/build.log || \
+            make -j1 V=s 2>&1 | tee logs/build-retry.log
+
+      - name: 校验并收集固件
+        id: organize
+        if: steps.compile.outcome == 'success'
+        run: |
+          python3 "$DIY_DIR/collect_firmware.py" --build-root openwrt --output firmware
+          (cd firmware && sha256sum -c sha256sums)
+
+      - name: 保存完整 bin 目录及配套软件包
+        if: steps.organize.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin_MT7986-25.12_${{ env.BUILD_ID }}
+          path: openwrt/bin/
+          if-no-files-found: error
+
+      - name: 上传固件及校验和
+        if: steps.organize.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware_MT7986-25.12_${{ env.BUILD_ID }}
+          path: firmware/*
+          if-no-files-found: error
+
+      - name: 上传构建诊断信息
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics_MT7986-25.12_${{ github.run_id }}_${{ github.run_attempt }}
+          include-hidden-files: true
+          if-no-files-found: warn
+          path: |
+            openwrt/logs/
+            openwrt/.config
+            openwrt/build-requested.config
+            openwrt/config-audit.txt
+            openwrt/build-sources.txt
+            openwrt/feeds.conf.default
+            openwrt/tmp/mt7986-package-sources.json
+
+      - name: 查看磁盘使用情况
+        if: ${{ always() }}
+        run: df -hT
+
+  release:
+    needs: build
+    if: ${{ !inputs.BUILD_CONFIG_ONLY && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash --noprofile --norc -eo pipefail {0}
+    steps:
+      - name: 加载项目文件
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 下载校验后的固件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --pattern "firmware_MT7986-25.12_*-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --dir artifacts
+          firmware_dirs=(artifacts/*)
+          test "${#firmware_dirs[@]}" -eq 1
+          mv "${firmware_dirs[0]}" firmware
+          (cd firmware && sha256sum -c sha256sums)
+          {
+            echo 'S20P / MT7986 / ImmortalWrt 25.12'
+            echo '下载后核对 sha256sums；真机测试仍需由设备使用者完成。'
+            echo
+            cat firmware/build-sources.txt
+            echo
+            cat firmware/config-audit.txt
+          } > release.txt
+      - name: 发布独立版本
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: MT7986-25.12-${{ github.run_id }}-${{ github.run_attempt }}
+          name: S20P MT7986 25.12 (${{ github.run_id }}.${{ github.run_attempt }})
+          target_commitish: ${{ github.sha }}
+          body_path: release.txt
+          fail_on_unmatched_files: true
+          files: firmware/*
