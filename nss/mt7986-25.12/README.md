@@ -10,6 +10,7 @@
 
 ## 修复内容
 
+- 保留 25.12 packages feed 自带的 Go 多版本工具链及 bootstrap，不再用单版本仓库覆盖。将原生默认版本设为 1.27，以满足 dae/daed、Xray 的要求，同时保留有效的 feeds 链接及 `golang1.27/host` 等版本化编译依赖。
 - 使用独立 DIY 脚本，消除 PassWall 的第二份克隆；按 OpenWrt 实际生成的软件包元数据处理重复来源，包含 LuCI 动态包名及同一源码的子包。
 - OpenClash ARM64 内核放入实际 rootfs overlay；仅生成配置时不下载内核。补充种子已选择的 EasyTier、TimeControl、Mini Disk Manager 源码，将 Fluent 引入放在包索引扫描之前。
 - 移除共享脚本中的固定 conntrack 数值和 Qualcomm 专用修改，保留本平台上游默认值。
