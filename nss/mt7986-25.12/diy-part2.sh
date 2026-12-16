@@ -29,16 +29,23 @@ if [ -f package/myapp/passwall-packages/smartdns/Makefile ]; then
        package/myapp/passwall-packages/smartdns/Makefile.mt7986-disabled
 fi
 
-# Keep the existing Rust workaround and the Go branch required by current apps.
-# Regenerate the packages index after replacing Go, without pulling the feed
-# again and discarding the local toolchain fixes.
+# Keep the existing Rust workaround and refresh its package metadata.
+# Preserve the feed's native Go toolchains: 25.12 provides golang-bootstrap
+# and versioned golang1.26/golang1.27 host packages used by its applications.
+# Replacing that tree leaves stale feed links and removes golang1.27/host.
+# Current third-party dae/daed and Xray need Go 1.27 even when their Makefiles
+# request the unversioned golang/host alias. Select that native toolchain.
+GOLANG_DIR=feeds/packages/lang/golang
+[ -f "$GOLANG_DIR/golang1.27/Makefile" ] || {
+    echo 'ERROR: packages feed is missing the native Go 1.27 toolchain' >&2
+    exit 1
+}
+sed -i 's/^GO_DEFAULT_VERSION:=.*/GO_DEFAULT_VERSION:=1.27/' "$GOLANG_DIR/golang-values.mk"
+grep -qx 'GO_DEFAULT_VERSION:=1.27' "$GOLANG_DIR/golang-values.mk"
 RUST_MK=feeds/packages/lang/rust/Makefile
 if [ -f "$RUST_MK" ]; then
     sed -i 's/--set=llvm\.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' "$RUST_MK"
 fi
-rm -rf feeds/packages/lang/golang
-git clone --depth 1 --branch 1.27 \
-    https://github.com/kenzok8/golang.git feeds/packages/lang/golang
 ./scripts/feeds update -i packages
 ./scripts/feeds install -a
 
