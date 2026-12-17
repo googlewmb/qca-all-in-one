@@ -821,42 +821,94 @@ echo "nf_conntrack_max = 655550"
 
 
 
-
 ###############################################################################
-# MT7986 EEPROM 文件安装保险
-# Source: package/mtk/drivers/mt_wifi/files/mt7986-default-eeprom
+# MT7986 / Supergateway S20P EEPROM 安装
+#
+# Target : Supergateway S20P (CLX-S20P hardware)
+# EEPROM : MT7986_iPAiLNA_EEPROM_AX6000.bin
+#
+# 说明：
+# 1. 仅安装 iPAiLNA EEPROM
+# 2. 不安装 ePAeLNA EEPROM
+# 3. 不修改 Factory 分区
+# 4. EEPROM 文件作为固件根文件系统备用文件
 ###############################################################################
 
-echo ">>> Installing MT7986 EEPROM fallback files..."
+set -e
+
+echo ">>> Installing MT7986 S20P EEPROM..."
 
 TOPDIR="${TOPDIR:-$(pwd)}"
 
-EEPROM_SRC="$TOPDIR/package/mtk/drivers/mt_wifi/files/mt7986-default-eeprom"
+EEPROM_FILE="MT7986_iPAiLNA_EEPROM_AX6000.bin"
+
+EEPROM_SRC="$TOPDIR/package/mtk/drivers/mt_wifi/files/mt7986-default-eeprom/$EEPROM_FILE"
 EEPROM_DST="$TOPDIR/files/lib/firmware"
 
-for f in \
-    MT7986_iPAiLNA_EEPROM_AX6000.bin \
-    MT7986_ePAeLNA_EEPROM_AX6000.bin
-do
-    if [ ! -s "$EEPROM_SRC/$f" ]; then
-        echo "ERROR: Missing EEPROM source: $EEPROM_SRC/$f"
-        exit 1
-    fi
-done
+###############################################################################
+# 1. 检查目标设备
+###############################################################################
+
+if [ ! -f "$TOPDIR/.config" ]; then
+    echo "ERROR: .config not found"
+    exit 1
+fi
+
+if ! grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_supergateway_s20p=y$' \
+    "$TOPDIR/.config"; then
+    echo "ERROR: Target is not Supergateway S20P"
+    exit 1
+fi
+
+###############################################################################
+# 2. 检查 EEPROM 源文件
+###############################################################################
+
+if [ ! -s "$EEPROM_SRC" ]; then
+    echo "ERROR: Missing EEPROM file:"
+    echo "$EEPROM_SRC"
+    exit 1
+fi
+
+###############################################################################
+# 3. 安装 EEPROM
+###############################################################################
 
 mkdir -p "$EEPROM_DST"
 
-for f in \
-    MT7986_iPAiLNA_EEPROM_AX6000.bin \
-    MT7986_ePAeLNA_EEPROM_AX6000.bin
-do
-    install -m 0644 "$EEPROM_SRC/$f" "$EEPROM_DST/$f"
-    echo "Installed: $EEPROM_DST/$f"
-done
+install -m 0644 "$EEPROM_SRC" "$EEPROM_DST/$EEPROM_FILE"
 
-echo ">>> MT7986 EEPROM fallback installation completed."
+###############################################################################
+# 4. 检查安装结果
+###############################################################################
 
+if [ ! -s "$EEPROM_DST/$EEPROM_FILE" ]; then
+    echo "ERROR: EEPROM installation failed"
+    exit 1
+fi
 
+if ! cmp -s "$EEPROM_SRC" "$EEPROM_DST/$EEPROM_FILE"; then
+    echo "ERROR: EEPROM file verification failed"
+    exit 1
+fi
+
+###############################################################################
+# 5. 清理本次构建覆盖层中的另一种 EEPROM
+###############################################################################
+
+rm -f "$EEPROM_DST/MT7986_ePAeLNA_EEPROM_AX6000.bin"
+
+###############################################################################
+# 6. 输出校验信息
+###############################################################################
+
+echo ">>> EEPROM installation completed"
+
+ls -lh "$EEPROM_DST/$EEPROM_FILE"
+
+md5sum "$EEPROM_DST/$EEPROM_FILE"
+
+echo ">>> S20P iPAiLNA EEPROM ready"
 
 ###############################################################################
 # 14. Wi-Fi 首次启动自动开启
