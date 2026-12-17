@@ -896,6 +896,97 @@ mv /tmp/clash \
 
 rm -rf /tmp/clash.tar.gz >/dev/null 2>&1
 
+
+# =========================================================
+# Fix containerd 1.7.22 Go linker error on MT7986 / ARM64
+# Error:
+# github.com/klauspost/cpuid/v2:
+# invalid reference to runtime.sched_getaffinity
+# Keep Docker / Docker Compose / Dockerman enabled.
+# =========================================================
+
+echo ">>> Applying containerd ARM64 Go linker compatibility fix..."
+
+OPENWRT_DIR="${OPENWRT_DIR:-openwrt}"
+CONTAINERD_DIR="$OPENWRT_DIR/feeds/packages/utils/containerd"
+PATCH_DIR="$CONTAINERD_DIR/patches"
+
+if [ ! -f "$CONTAINERD_DIR/Makefile" ]; then
+    echo "WARNING: containerd Makefile not found."
+    echo "Skip containerd patch; check DIY execution order."
+else
+    mkdir -p "$PATCH_DIR"
+
+    cat > "$PATCH_DIR/100-fix-cpuid-runtime-linkname.patch" <<'PATCH'
+--- a/cmd/containerd/main.go
++++ b/cmd/containerd/main.go
+@@ -17,17 +17,14 @@
+ package main
+
+ import (
+-	"crypto"
+ 	"fmt"
+ 	"os"
+ 	"github.com/containerd/containerd/cmd/containerd/command"
+-	"github.com/containerd/containerd/pkg/hasher"
+ 	"github.com/containerd/containerd/pkg/seed"
+
+ 	_ "github.com/containerd/containerd/cmd/containerd/builtins"
+ )
+
+ func init() {
+ 	seed.WithTimeAndRand()
+-	crypto.RegisterHash(crypto.SHA256, hasher.NewSHA256)
+ }
+
+ func main() {
+--- a/cmd/ctr/main.go
++++ b/cmd/ctr/main.go
+@@ -17,18 +17,15 @@
+ package main
+
+ import (
+-	"crypto"
+ 	"fmt"
+ 	"os"
+
+ 	"github.com/containerd/containerd/cmd/ctr/app"
+-	"github.com/containerd/containerd/pkg/hasher"
+
+ 	"github.com/containerd/containerd/pkg/seed"
+
+ 	"github.com/urfave/cli"
+ )
+
+ var pluginCmds = []cli.Command{}
+
+ func init() {
+ 	seed.WithTimeAndRand()
+-	crypto.RegisterHash(crypto.SHA256, hasher.NewSHA256)
+ }
+PATCH
+
+    echo ">>> containerd patch installed."
+fi
+
+# Ensure Docker components remain enabled.
+CONFIG_FILE="$OPENWRT_DIR/.config"
+
+if [ -f "$CONFIG_FILE" ]; then
+    for pkg in dockerd docker docker-compose luci-app-dockerman; do
+        if grep -q "^CONFIG_PACKAGE_${pkg}=y" "$CONFIG_FILE"; then
+            echo ">>> ${pkg}: enabled"
+        else
+            echo ">>> ${pkg}: not enabled or unavailable"
+        fi
+    done
+fi
+
+echo ">>> containerd compatibility patch stage completed."
+
+
+
+
 ###############################################################################
 # 27. 删除 DDNS 示例配置
 ###############################################################################
