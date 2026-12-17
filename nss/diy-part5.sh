@@ -819,6 +819,45 @@ echo \
 
 echo "nf_conntrack_max = 655550"
 
+
+
+
+###############################################################################
+# MT7986 EEPROM 文件安装保险
+# Source: package/mtk/drivers/mt_wifi/files/mt7986-default-eeprom
+###############################################################################
+
+echo ">>> Installing MT7986 EEPROM fallback files..."
+
+TOPDIR="${TOPDIR:-$(pwd)}"
+
+EEPROM_SRC="$TOPDIR/package/mtk/drivers/mt_wifi/files/mt7986-default-eeprom"
+EEPROM_DST="$TOPDIR/files/lib/firmware"
+
+for f in \
+    MT7986_iPAiLNA_EEPROM_AX6000.bin \
+    MT7986_ePAeLNA_EEPROM_AX6000.bin
+do
+    if [ ! -s "$EEPROM_SRC/$f" ]; then
+        echo "ERROR: Missing EEPROM source: $EEPROM_SRC/$f"
+        exit 1
+    fi
+done
+
+mkdir -p "$EEPROM_DST"
+
+for f in \
+    MT7986_iPAiLNA_EEPROM_AX6000.bin \
+    MT7986_ePAeLNA_EEPROM_AX6000.bin
+do
+    install -m 0644 "$EEPROM_SRC/$f" "$EEPROM_DST/$f"
+    echo "Installed: $EEPROM_DST/$f"
+done
+
+echo ">>> MT7986 EEPROM fallback installation completed."
+
+
+
 ###############################################################################
 # 14. Wi-Fi 首次启动自动开启
 ###############################################################################
