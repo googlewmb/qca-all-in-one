@@ -258,6 +258,42 @@ is_enabled()
         .config 2>/dev/null
 }
 
+
+
+
+# ============================================================
+# ShadowTLS Rust anyhow 依赖修复
+# 修复 Cargo offline 模式导致 anyhow 依赖缺失
+# ============================================================
+
+SHADOW_TLS_MAKEFILE="package/myapp/passwall-packages/shadow-tls/Makefile"
+
+if [ -f "$SHADOW_TLS_MAKEFILE" ]; then
+    echo ">>> 修复 ShadowTLS Cargo 依赖下载问题"
+
+    if grep -q -- '--offline --locked' "$SHADOW_TLS_MAKEFILE"; then
+        sed -i 's/--offline --locked/--locked/g' "$SHADOW_TLS_MAKEFILE"
+        echo ">>> 已移除 ShadowTLS Cargo 离线限制"
+    else
+        echo ">>> 未发现 --offline --locked，检查 Makefile"
+    fi
+
+    if grep -q -- '--offline' "$SHADOW_TLS_MAKEFILE"; then
+        echo ">>> ERROR: ShadowTLS 仍然存在 Cargo offline 参数"
+        exit 1
+    fi
+
+    echo ">>> ShadowTLS 依赖修复完成"
+else
+    echo ">>> ERROR: 找不到 ShadowTLS Makefile：$SHADOW_TLS_MAKEFILE"
+    exit 1
+fi
+
+# ============================================================
+# ShadowTLS Rust 依赖修复结束
+# ============================================================
+
+
 ###############################################################################
 # 2.1 获取包版本函数
 #
