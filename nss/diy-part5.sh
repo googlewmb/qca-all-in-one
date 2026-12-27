@@ -476,6 +476,16 @@ done
 echo
 echo "dae / daed 核心来源锁定完成"
 
+
+# 修复 busybox.defaults 缺失（云编译必现问题）
+mkdir -p package/utils/busybox/files
+cat > package/utils/busybox/files/busybox.defaults << 'EOF'
+# busybox default uci settings (can be empty)
+EOF
+
+
+
+
 ###############################################################################
 # 6. H68K DTS 处理
 ###############################################################################
